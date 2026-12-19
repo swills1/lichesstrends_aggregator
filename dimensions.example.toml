@@ -1,0 +1,19 @@
+# These are all the current options the app accepts.
+# The dimensions listed below are the ones grouped by, in this order.
+# This is also the column order of the CSV and the database table.
+# To change the column order, move the lines up or down.
+# To use one of the commented-out options, remove the # in front of it.
+
+dimensions = [
+    "month",                # from UTCDate -> "YYYY-MM"
+    "eco_group",            # from ECO -> family range, e.g. "B20-B99"
+    # "speed",              # from TimeControl -> bullet / blitz / rapid / classical ...
+    # "eco_code",           # from ECO -> exact code, e.g. "B45"
+    # "opening",            # from Opening -> name, e.g. "French Defense: Normal Variation"
+    # "termination",        # from Termination -> Normal / Time forfeit / Abandoned ...
+    "white_bucket",         # from WhiteElo
+    "black_bucket",         # from BlackElo
+]
+
+[options]
+elo_bucket_size = 200       # width of each Elo bucket
