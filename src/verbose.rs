@@ -10,11 +10,13 @@ pub fn enabled() -> bool {
     VERBOSE.load(Ordering::Relaxed)
 }
 
-// No #[macro_export]; this macro is made visible crate-wide by
-// `#[macro_use] mod verbose;` in main.rs.
+// Exported at the crate root so the CLI can call it as `lta::vprintln!`.
+// `$crate` makes it work from outside the library; the `#[macro_use]` on
+// `mod verbose` in lib.rs makes it visible to the other modules.
+#[macro_export]
 macro_rules! vprintln {
     ($($arg:tt)*) => {{
-        if crate::verbose::enabled() {
+        if $crate::verbose::enabled() {
             eprintln!($($arg)*);
         }
     }}

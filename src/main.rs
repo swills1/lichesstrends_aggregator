@@ -1,16 +1,9 @@
-// make vprintln! visible everywhere
-#[macro_use]
-mod verbose;
+// vprintln! is exported from the library crate (lta).
+use lta::{config, db, local, remote, verbose};
+use lta::vprintln;
 
-mod aggregator;
 mod cli;
-mod config;
-mod db;
-mod model;
-mod pgn;
-mod eco;
-mod remote;
-mod local;
+
 
 use std::path::{Path, PathBuf};
 use chrono::Utc;
