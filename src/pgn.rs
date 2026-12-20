@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::dimensions::Dimension;
+
 /// Parse PGN headers (Tag -> Value).
 pub fn parse_headers(game_lines: &[String]) -> HashMap<String, String> {
     let mut map = HashMap::new();
@@ -60,5 +62,62 @@ pub fn elo_bucket_with_size(elo: Option<u16>, size: u16) -> u16 {
     match elo {
         Some(e) if size > 0 => (e / size) * size,
         _ => 0,
+    }
+}
+
+/// Exact ECO code, e.g. "B45"; "U00" if missing.
+pub fn eco_code_from_headers(h: &HashMap<String, String>) -> String {
+    match h.get("ECO") {
+        Some(s) if !s.trim().is_empty() => s.trim().to_ascii_uppercase(),
+        _ => "U00".to_string(),
+    }
+}
+
+/// Speed class from TimeControl ("base+increment" in seconds), using Lichess's
+/// rule: base + 40 * increment. "-" means no clock (correspondence).
+pub fn speed_from_headers(h: &HashMap<String, String>) -> String {
+    let Some(tc) = h.get("TimeControl") else { return "unknown".to_string() };
+    if tc == "-" {
+        return "correspondence".to_string();
+    }
+    let Some((base, inc)) = tc.split_once('+') else { return "unknown".to_string() };
+    let (Ok(base), Ok(inc)) = (base.parse::<u32>(), inc.parse::<u32>()) else {
+        return "unknown".to_string();
+    };
+    let total = base + 40 * inc;
+    let speed = if total < 30 {
+        "ultrabullet"
+    } else if total < 180 {
+        "bullet"
+    } else if total < 480 {
+        "blitz"
+    } else if total < 1500 {
+        "rapid"
+    } else {
+        "classical"
+    };
+    speed.to_string()
+}
+
+/// A plain text header, or "unknown" if it is missing.
+fn text_header(h: &HashMap<String, String>, tag: &str) -> String {
+    h.get(tag).cloned().unwrap_or_else(|| "unknown".to_string())
+}
+
+/// The value of one dimension for one game.
+pub fn dimension_value(dim: Dimension, h: &HashMap<String, String>, bucket_size: u16) -> String {
+    match dim {
+        Dimension::Month => month_from_headers(h),
+        Dimension::EcoGroup => eco_group_from_headers(h),
+        Dimension::Speed => speed_from_headers(h),
+        Dimension::EcoCode => eco_code_from_headers(h),
+        Dimension::Opening => text_header(h, "Opening"),
+        Dimension::Termination => text_header(h, "Termination"),
+        Dimension::WhiteBucket => {
+            elo_bucket_with_size(parse_elo(h.get("WhiteElo")), bucket_size).to_string()
+        }
+        Dimension::BlackBucket => {
+            elo_bucket_with_size(parse_elo(h.get("BlackElo")), bucket_size).to_string()
+        }
     }
 }

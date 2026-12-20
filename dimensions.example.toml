@@ -1,8 +1,11 @@
 # These are all the current options the app accepts.
 # The dimensions listed below are the ones grouped by, in this order.
-# This is also the column order of the CSV and the database table.
-# To change the column order, move the lines up or down.
+# The order is the column order of the CSV.
 # To use one of the commented-out options, remove the # in front of it.
+# Every row also ends with these count columns, which are always included:
+# games, white_wins, black_wins, draws
+# With --save, the default list below goes to the aggregates table.
+# Any other list goes to its own table, which the program creates and names.
 
 dimensions = [
     "month",                # from UTCDate -> "YYYY-MM"
@@ -16,4 +19,4 @@ dimensions = [
 ]
 
 [options]
-elo_bucket_size = 200       # width of each Elo bucket
+elo_bucket_size = 200       # width of each Elo bucket (used instead of bucket_size in config.toml)

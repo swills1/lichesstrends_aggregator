@@ -1,5 +1,7 @@
 use serde::Deserialize;
 
+use crate::dimensions::Dimensions;
+
 #[derive(Debug, Deserialize, Clone)]
 pub struct Config {
     pub bucket_size: u16,
@@ -9,6 +11,9 @@ pub struct Config {
     pub batch_size: usize,
     pub db_batch_rows: usize,
     pub rayon_threads: Option<usize>,
+    /// Loaded from dimensions.toml, not from config.toml.
+    #[serde(skip)]
+    pub dimensions: Dimensions,
 }
 
 impl Default for Config {
@@ -19,6 +24,7 @@ impl Default for Config {
             batch_size: 1000,
             db_batch_rows: 1000,
             rayon_threads: None,
+            dimensions: Dimensions::default(),
         }
     }
 }

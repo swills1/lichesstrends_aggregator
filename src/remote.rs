@@ -93,6 +93,7 @@ async fn fetch_text(url: &str) -> anyhow::Result<String> {
 
 pub async fn build_plan(
     dbh: &crate::db::Db,
+    target: &crate::db::Target,
     remote_base_url: &str,
     since: Option<&str>,
     until: Option<&str>,
@@ -140,7 +141,7 @@ pub async fn build_plan(
 
     // skip already ingested by hash
     let t1 = Instant::now();
-    let done = db::already_ingested_hashes(dbh).await?;
+    let done = db::already_ingested_hashes(dbh, target).await?;
     let before = items.len();
     items.retain(|it| it.hash.as_ref().map(|h| !done.contains(h)).unwrap_or(true));
     vprintln!(
@@ -229,7 +230,7 @@ pub async fn stream_and_aggregate_async(
         if let Some(csv_path) = out_opt.as_ref() {
             let t_csv = Instant::now();
             vprintln!("remote: writing CSV to {}", csv_path.display());
-            write_csv(&map, csv_path)?;
+            write_csv(&map, csv_path, &cfg_cloned.dimensions)?;
             vprintln!("remote: CSV written in {:.3}s", t_csv.elapsed().as_secs_f64());
         }
 

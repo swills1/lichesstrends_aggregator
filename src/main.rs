@@ -1,5 +1,5 @@
 // vprintln! is exported from the library crate (lta).
-use lta::{config, db, local, remote, verbose};
+use lta::{config, db, dimensions, local, remote, verbose};
 use lta::vprintln;
 
 mod cli;
@@ -17,7 +17,18 @@ async fn main() -> std::io::Result<()> {
         return Ok(());
     }
 
-    let cfg = config::Config::load();
+    let mut cfg = config::Config::load();
+    cfg.dimensions = match dimensions::Dimensions::load() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("❌ dimensions: {:#}", e);
+            std::process::exit(1);
+        }
+    };
+    // [options] in dimensions.toml sets the Elo bucket width (overrides config.toml)
+    if let Some(n) = cfg.dimensions.elo_bucket_size() {
+        cfg.bucket_size = n;
+    }
     verbose::set(args.verbose);
     if let Some(n) = cfg.rayon_threads {
         let _ = rayon::ThreadPoolBuilder::new().num_threads(n).build_global();
@@ -36,9 +47,14 @@ async fn main() -> std::io::Result<()> {
         if args.save {
             let dbh = db::connect_from_env().await.expect("DB connect failed");
             db::run_migrations(&dbh).await.expect("DB migrations failed");
+            let target = db::Target::from_config(&cfg);
+            db::ensure_target(&dbh, &target).await.expect("DB table setup failed");
+            if !target.is_default() {
+                eprintln!("ℹ️ Saving to table {}", target.table);
+            }
 
             vprintln!("remote: building plan from {}", remote_base);
-            let plan = remote::build_plan(&dbh, &remote_base, args.since.as_deref(), args.until.as_deref())
+            let plan = remote::build_plan(&dbh, &target, &remote_base, args.since.as_deref(), args.until.as_deref())
                 .await
                 .expect("build plan failed");
             vprintln!("remote: plan size after filters = {}", plan.len());
@@ -59,7 +75,7 @@ async fn main() -> std::io::Result<()> {
                 }).to_string();
 
                 let start_iso = Utc::now().to_rfc3339();
-                db::mark_ingestion_start(&dbh, &hash, &item.url, &start_iso)
+                db::mark_ingestion_start(&dbh, &target, &hash, &item.url, &start_iso)
                     .await
                     .expect("mark start failed");
 
@@ -77,7 +93,7 @@ async fn main() -> std::io::Result<()> {
                     status: "success",
                     finished_iso: &finish_iso,
                 };
-                db::bulk_upsert_aggregates(&dbh, &map, cfg.db_batch_rows, &fin)
+                db::bulk_upsert_aggregates(&dbh, &target, &map, cfg.db_batch_rows, &fin)
                     .await
                     .expect("DB bulk upsert failed");
 
@@ -121,6 +137,11 @@ async fn main() -> std::io::Result<()> {
         if args.save {
             let dbh = db::connect_from_env().await.expect("DB connect failed");
             db::run_migrations(&dbh).await.expect("DB migrations failed");
+            let target = db::Target::from_config(&cfg);
+            db::ensure_target(&dbh, &target).await.expect("DB table setup failed");
+            if !target.is_default() {
+                eprintln!("ℹ️ Saving to table {}", target.table);
+            }
 
             let mut processed = 0usize;
             for file in &args.files {
@@ -141,7 +162,7 @@ async fn main() -> std::io::Result<()> {
                         }
                     };
 
-                db::mark_ingestion_start(&dbh, &hash, &file.display().to_string(), &start_iso)
+                db::mark_ingestion_start(&dbh, &target, &hash, &file.display().to_string(), &start_iso)
                     .await
                     .expect("mark start failed");
 
@@ -153,7 +174,7 @@ async fn main() -> std::io::Result<()> {
                     status: "success",
                     finished_iso: &finish_iso,
                 };
-                db::bulk_upsert_aggregates(&dbh, &map, cfg.db_batch_rows, &fin)
+                db::bulk_upsert_aggregates(&dbh, &target, &map, cfg.db_batch_rows, &fin)
                     .await
                     .expect("DB bulk upsert failed");
 

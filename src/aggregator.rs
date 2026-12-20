@@ -6,11 +6,9 @@ use std::path::Path;
 use rayon::prelude::*;
 
 use crate::config::Config;
+use crate::dimensions::Dimensions;
 use crate::model::{Counter, Key};
-use crate::pgn::{
-    elo_bucket_with_size, is_game_start, month_from_headers, eco_group_from_headers, parse_elo,
-    parse_headers, result_from_headers,
-};
+use crate::pgn::{dimension_value, is_game_start, parse_headers, result_from_headers};
 
 pub type AggMap = HashMap<Key, Counter>;
 
@@ -68,19 +66,15 @@ fn process_game_into_map(game_lines: &[String], map: &mut AggMap, cfg: &Config) 
     if game_lines.is_empty() { return; }
     let h = parse_headers(game_lines);
 
-    let month = month_from_headers(&h);
-    let eco_group = eco_group_from_headers(&h);
     let result = result_from_headers(&h);
 
-    let w_elo = parse_elo(h.get("WhiteElo"));
-    let b_elo = parse_elo(h.get("BlackElo"));
-
-    let key = Key {
-        month,
-        eco_group,
-        w_bucket: elo_bucket_with_size(w_elo, cfg.bucket_size),
-        b_bucket: elo_bucket_with_size(b_elo, cfg.bucket_size),
-    };
+    let key = Key(
+        cfg.dimensions
+            .list()
+            .iter()
+            .map(|&d| dimension_value(d, &h, cfg.bucket_size))
+            .collect(),
+    );
 
     let counter = map.entry(key).or_default();
     counter.add_result(&result);
@@ -96,24 +90,28 @@ fn merge_maps(dst: &mut AggMap, src: AggMap) {
     }
 }
 
-pub fn write_csv(map: &AggMap, out_path: &Path) -> io::Result<()> {
+/// Quote a CSV field if it contains a comma, a quote or a newline.
+fn csv_field(v: &str) -> String {
+    if v.contains(',') || v.contains('"') || v.contains('\n') {
+        format!("\"{}\"", v.replace('"', "\"\""))
+    } else {
+        v.to_string()
+    }
+}
+
+pub fn write_csv(map: &AggMap, out_path: &Path, dims: &Dimensions) -> io::Result<()> {
     let mut entries: Vec<_> = map.iter().collect();
     entries.sort_by_key(|(_, c)| std::cmp::Reverse(c.games));
 
     let mut f = File::create(out_path)?;
-    // counts only
-    writeln!(
-        f,
-        "month,eco_group,white_bucket,black_bucket,games,white_wins,black_wins,draws"
-    )?;
+    // dimension columns (from dimensions.toml), then counts
+    writeln!(f, "{},games,white_wins,black_wins,draws", dims.names().join(","))?;
     for (k, c) in entries {
+        let fields: Vec<String> = k.0.iter().map(|v| csv_field(v)).collect();
         writeln!(
             f,
-            "{},{},{},{},{},{},{},{}",
-            k.month,
-            k.eco_group,
-            k.w_bucket,
-            k.b_bucket,
+            "{},{},{},{},{}",
+            fields.join(","),
             c.games,
             c.white_wins,
             c.black_wins,

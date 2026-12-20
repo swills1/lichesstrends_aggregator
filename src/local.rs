@@ -52,7 +52,7 @@ pub fn process_local_file(
     let dur = t0.elapsed().as_millis();
 
     if let Some(csv_path) = out_csv {
-        write_csv(&map, csv_path)?;
+        write_csv(&map, csv_path, &cfg.dimensions)?;
     }
 
     // finalize hash AFTER we consumed the reader (single pass)

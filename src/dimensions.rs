@@ -52,20 +52,33 @@ impl Dimension {
         }
     }
 
+    /// True for the two Elo bucket dimensions (stored as integers).
+    pub fn is_bucket(self) -> bool {
+        matches!(self, Dimension::WhiteBucket | Dimension::BlackBucket)
+    }
+
     fn from_name(name: &str) -> Option<Dimension> {
         Dimension::ALL.into_iter().find(|d| d.name() == name)
     }
 }
 
-/// The chosen dimensions, in output order.
+/// The chosen dimensions, in output order, plus the [options] section.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Dimensions {
     list: Vec<Dimension>,
+    elo_bucket_size: Option<u16>,
+}
+
+#[derive(Default, Deserialize)]
+struct RawOptions {
+    elo_bucket_size: Option<u16>,
 }
 
 #[derive(Deserialize)]
 struct Raw {
     dimensions: Vec<String>,
+    #[serde(default)]
+    options: RawOptions,
 }
 
 impl Dimensions {
@@ -75,6 +88,19 @@ impl Dimensions {
 
     pub fn names(&self) -> Vec<&'static str> {
         self.list.iter().map(|d| d.name()).collect()
+    }
+
+    /// Elo bucket width from [options], if the file sets one.
+    pub fn elo_bucket_size(&self) -> Option<u16> {
+        self.elo_bucket_size
+    }
+
+    /// True when the same dimensions as the built-in default are chosen
+    /// (in any order). Those go to the original `aggregates` table.
+    pub fn is_default(&self) -> bool {
+        let default = Dimensions::default();
+        self.list.len() == default.list.len()
+            && self.list.iter().all(|d| default.list.contains(d))
     }
 
     /// Parse the text of a dimensions file.
@@ -95,7 +121,10 @@ impl Dimensions {
         if list.is_empty() {
             bail!("the dimensions list is empty; list at least one");
         }
-        Ok(Dimensions { list })
+        if raw.options.elo_bucket_size == Some(0) {
+            bail!("elo_bucket_size must be at least 1");
+        }
+        Ok(Dimensions { list, elo_bucket_size: raw.options.elo_bucket_size })
     }
 
     /// Load dimensions.toml from the current directory, creating it from the
@@ -162,5 +191,34 @@ mod tests {
     #[test]
     fn empty_list_is_rejected() {
         assert!(Dimensions::parse("dimensions = []").is_err());
+    }
+
+    #[test]
+    fn bucket_size_is_read() {
+        assert_eq!(Dimensions::default().elo_bucket_size(), Some(200));
+        let d = Dimensions::parse("dimensions = [\"month\"]\n[options]\nelo_bucket_size = 100").unwrap();
+        assert_eq!(d.elo_bucket_size(), Some(100));
+    }
+
+    #[test]
+    fn options_section_is_optional() {
+        let d = Dimensions::parse(r#"dimensions = ["month"]"#).unwrap();
+        assert_eq!(d.elo_bucket_size(), None);
+    }
+
+    #[test]
+    fn zero_bucket_size_is_rejected() {
+        let text = "dimensions = [\"month\"]\n[options]\nelo_bucket_size = 0";
+        assert!(Dimensions::parse(text).is_err());
+    }
+
+    #[test]
+    fn default_set_in_any_order_is_default() {
+        let d = Dimensions::parse(
+            r#"dimensions = ["black_bucket", "white_bucket", "eco_group", "month"]"#,
+        )
+        .unwrap();
+        assert!(d.is_default());
+        assert!(!Dimensions::parse(r#"dimensions = ["month"]"#).unwrap().is_default());
     }
 }
