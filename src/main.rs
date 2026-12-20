@@ -143,11 +143,27 @@ async fn main() -> std::io::Result<()> {
                 eprintln!("ℹ️ Saving to table {}", target.table);
             }
 
+            // Hashes already saved for this table, so re-running a file is skipped.
+            let mut done = db::already_ingested_hashes(&dbh, &target)
+                .await
+                .expect("load ingested hashes failed");
+
             let mut processed = 0usize;
             for file in &args.files {
                 if !file.exists() {
                     eprintln!("❌ file not found: {}", file.display());
                     continue;
+                }
+                match local::hash_file(file) {
+                    Ok(h) if done.contains(&h) => {
+                        eprintln!("⏭️ {} | hash={} | already ingested, skipping", file.display(), &h[0..8]);
+                        continue;
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        eprintln!("❌ failed to read {}: {}", file.display(), e);
+                        continue;
+                    }
                 }
                 let out_csv = make_out_path_for_file(args.out.as_deref(), file);
 
@@ -179,6 +195,7 @@ async fn main() -> std::io::Result<()> {
                     .expect("DB bulk upsert failed");
 
                 eprintln!("{} | hash={} | {:.3}s | games={}", file.display(), &hash[0..8], (dur_ms as f64)/1000.0, games);
+                done.insert(hash);
                 processed += 1;
             }
 

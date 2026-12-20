@@ -34,6 +34,15 @@ impl<R: Read> Read for HashedReader<R> {
     }
 }
 
+/// SHA256 (hex) of a file's bytes, without decoding it. Used to skip files
+/// that were already ingested before doing any aggregation work.
+pub fn hash_file(path: &Path) -> std::io::Result<String> {
+    let mut f = File::open(path)?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut f, &mut hasher)?;
+    Ok(hex::encode(hasher.finalize()))
+}
+
 /// Stream a local .zst file, compute SHA256 of the compressed bytes, decode and aggregate.
 /// Returns (sha256_hex, map, total_games, elapsed_ms).
 pub fn process_local_file(
