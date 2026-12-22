@@ -18,7 +18,7 @@ RUN rustup target add x86_64-unknown-linux-musl
 WORKDIR /build
 
 # Copy only what's needed for the build
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml Cargo.lock* config.example.toml ./
 COPY src/ ./src/
 COPY migrations/ ./migrations/
 

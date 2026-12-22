@@ -24,9 +24,9 @@ pub enum Db {
 }
 
 /// Where one run writes: which aggregates table, and which columns (in order).
-/// The default dimensions use the original `aggregates` and `ingestions`
-/// tables. Any other set gets its own aggregates table (made on first use) and
-/// is tracked in `set_ingestions`.
+/// The default dimensions use the original `aggregates` table. Any other set
+/// gets its own aggregates table (made on first use). Every ingested file is
+/// tracked in `ingestions`, one row per aggregates table and file hash.
 pub struct Target {
     pub table: String,
     pub columns: Vec<Dimension>,
@@ -196,53 +196,39 @@ pub async fn ensure_target(db: &Db, t: &Target) -> anyhow::Result<()> {
 
 pub async fn already_ingested_hashes(db: &Db, t: &Target) -> anyhow::Result<HashSet<String>> {
     let t0 = Instant::now();
-    let sql = if t.default {
-        "SELECT hash FROM ingestions WHERE status = 'success'".to_string()
-    } else {
-        format!(
-            "SELECT hash FROM set_ingestions WHERE table_name = {} AND status = 'success'",
-            ph(db, 1)
-        )
-    };
+    let sql = format!(
+        "SELECT hash FROM ingestions WHERE table_name = {} AND status = 'success'",
+        ph(db, 1)
+    );
     let hashes: Vec<String> = match db {
         Db::Sqlite(pool) => {
-            let mut q = sqlx::query_scalar::<_, String>(&sql);
-            if !t.default { q = q.bind(&t.table); }
-            q.fetch_all(pool).await?
+            sqlx::query_scalar::<_, String>(&sql).bind(&t.table).fetch_all(pool).await?
         }
         Db::Postgres(pool) => {
-            let mut q = sqlx::query_scalar::<_, String>(&sql);
-            if !t.default { q = q.bind(&t.table); }
-            q.fetch_all(pool).await?
+            sqlx::query_scalar::<_, String>(&sql).bind(&t.table).fetch_all(pool).await?
         }
         Db::Mysql(pool) => {
-            let mut q = sqlx::query_scalar::<_, String>(&sql);
-            if !t.default { q = q.bind(&t.table); }
-            q.fetch_all(pool).await?
+            sqlx::query_scalar::<_, String>(&sql).bind(&t.table).fetch_all(pool).await?
         }
     };
     vprintln!("db:loaded ingested hashes = {} in {:.3}s", hashes.len(), t0.elapsed().as_secs_f64());
     Ok(hashes.into_iter().collect())
 }
 
-fn mark_start_sql(db: &Db, t: &Target) -> String {
-    let (table, cols, key, n) = if t.default {
-        ("ingestions", "hash, url, started_at, status", "hash", 3)
-    } else {
-        ("set_ingestions", "table_name, hash, url, started_at, status", "table_name, hash", 4)
-    };
-    let marks: Vec<String> = (1..=n).map(|i| ph(db, i)).collect();
+fn mark_start_sql(db: &Db) -> String {
+    let marks: Vec<String> = (1..=4).map(|i| ph(db, i)).collect();
+    let insert = format!(
+        "INSERT INTO ingestions (table_name, hash, url, started_at, status) VALUES ({}, 'started')",
+        marks.join(", ")
+    );
     match db {
         Db::Mysql(_) => format!(
-            "INSERT INTO {table} ({cols}) VALUES ({}, 'started') \
-             ON DUPLICATE KEY UPDATE url = VALUES(url), started_at = VALUES(started_at), status = 'started'",
-            marks.join(", ")
+            "{insert} ON DUPLICATE KEY UPDATE \
+             url = VALUES(url), started_at = VALUES(started_at), status = 'started'"
         ),
         _ => format!(
-            "INSERT INTO {table} ({cols}) VALUES ({}, 'started') \
-             ON CONFLICT ({key}) DO UPDATE SET \
-             url = excluded.url, started_at = excluded.started_at, status = 'started'",
-            marks.join(", ")
+            "{insert} ON CONFLICT (table_name, hash) DO UPDATE SET \
+             url = excluded.url, started_at = excluded.started_at, status = 'started'"
         ),
     }
 }
@@ -251,22 +237,22 @@ pub async fn mark_ingestion_start(
     db: &Db, t: &Target, hash: &str, url: &str, started_iso: &str
 ) -> anyhow::Result<()> {
     vprintln!("db:mark start hash={} {}", &hash[0..8], url);
-    let sql = mark_start_sql(db, t);
+    let sql = mark_start_sql(db);
     match db {
         Db::Sqlite(pool) => {
-            let mut q = sqlx::query(&sql);
-            if !t.default { q = q.bind(&t.table); }
-            q.bind(hash).bind(url).bind(started_iso).execute(pool).await?;
+            sqlx::query(&sql)
+                .bind(&t.table).bind(hash).bind(url).bind(started_iso)
+                .execute(pool).await?;
         }
         Db::Postgres(pool) => {
-            let mut q = sqlx::query(&sql);
-            if !t.default { q = q.bind(&t.table); }
-            q.bind(hash).bind(url).bind(started_iso).execute(pool).await?;
+            sqlx::query(&sql)
+                .bind(&t.table).bind(hash).bind(url).bind(started_iso)
+                .execute(pool).await?;
         }
         Db::Mysql(pool) => {
-            let mut q = sqlx::query(&sql);
-            if !t.default { q = q.bind(&t.table); }
-            q.bind(hash).bind(url).bind(started_iso).execute(pool).await?;
+            sqlx::query(&sql)
+                .bind(&t.table).bind(hash).bind(url).bind(started_iso)
+                .execute(pool).await?;
         }
     }
     Ok(())
@@ -283,15 +269,11 @@ pub struct IngestionFinish<'a> {
     pub finished_iso: &'a str,
 }
 
-fn finish_sql(db: &Db, t: &Target) -> String {
-    let (table, filter) = if t.default {
-        ("ingestions", format!("hash = {}", ph(db, 5)))
-    } else {
-        ("set_ingestions", format!("hash = {} AND table_name = {}", ph(db, 5), ph(db, 6)))
-    };
+fn finish_sql(db: &Db) -> String {
     format!(
-        "UPDATE {table} SET games = {}, duration_ms = {}, status = {}, finished_at = {} WHERE {filter}",
-        ph(db, 1), ph(db, 2), ph(db, 3), ph(db, 4)
+        "UPDATE ingestions SET games = {}, duration_ms = {}, status = {}, finished_at = {} \
+         WHERE hash = {} AND table_name = {}",
+        ph(db, 1), ph(db, 2), ph(db, 3), ph(db, 4), ph(db, 5), ph(db, 6)
     )
 }
 
@@ -312,7 +294,7 @@ pub async fn bulk_upsert_aggregates(
     let all_cols = format!("{}, games, white_wins, black_wins, draws", dim_cols.join(", "));
     let key_cols = dim_cols.join(", ");
     let n_cols = dim_cols.len() + 4;
-    let finish = finish_sql(db, t);
+    let finish = finish_sql(db);
 
     match db {
         // SQLite
@@ -354,10 +336,10 @@ pub async fn bulk_upsert_aggregates(
                 }
                 q.execute(&mut *tx).await?;
             }
-            let mut q = sqlx::query(&finish)
-                .bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso).bind(fin.hash);
-            if !t.default { q = q.bind(&t.table); }
-            q.execute(&mut *tx).await?;
+            sqlx::query(&finish)
+                .bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso)
+                .bind(fin.hash).bind(&t.table)
+                .execute(&mut *tx).await?;
             tx.commit().await?;
             vprintln!("db:upsert (sqlite) done in {:.3}s", t0.elapsed().as_secs_f64());
         }
@@ -401,10 +383,10 @@ pub async fn bulk_upsert_aggregates(
                 qb.build().execute(&mut *tx).await?;
             }
 
-            let mut q = sqlx::query(&finish)
-                .bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso).bind(fin.hash);
-            if !t.default { q = q.bind(&t.table); }
-            q.execute(&mut *tx).await?;
+            sqlx::query(&finish)
+                .bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso)
+                .bind(fin.hash).bind(&t.table)
+                .execute(&mut *tx).await?;
             tx.commit().await?;
             vprintln!("db:upsert (postgres) done in {:.3}s", t0.elapsed().as_secs_f64());
         }
@@ -445,10 +427,10 @@ pub async fn bulk_upsert_aggregates(
                 qb.build().execute(&mut *tx).await?;
             }
 
-            let mut q = sqlx::query(&finish)
-                .bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso).bind(fin.hash);
-            if !t.default { q = q.bind(&t.table); }
-            q.execute(&mut *tx).await?;
+            sqlx::query(&finish)
+                .bind(fin.games).bind(fin.duration_ms).bind(fin.status).bind(fin.finished_iso)
+                .bind(fin.hash).bind(&t.table)
+                .execute(&mut *tx).await?;
             tx.commit().await?;
             vprintln!("db:upsert (mysql) done in {:.3}s", t0.elapsed().as_secs_f64());
         }
