@@ -49,7 +49,7 @@ impl Target {
         }
         // Elo buckets of different widths must not share a table.
         if columns.iter().any(|d| d.is_bucket()) {
-            name.push_str(&format!("_b{}", cfg.bucket_size));
+            name.push_str(&format!("_b{}", cfg.elo_bucket_size));
         }
         // Postgres and MySQL cap table names at 63/64 characters.
         if name.len() > 63 {
@@ -460,11 +460,9 @@ pub async fn bulk_upsert_aggregates(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dimensions::Dimensions;
 
     fn target(list: &str) -> Target {
-        let mut cfg = Config::default();
-        cfg.dimensions = Dimensions::parse(&format!("dimensions = {}", list)).unwrap();
+        let cfg = Config::parse(&format!("dimensions = {}", list)).unwrap();
         Target::from_config(&cfg)
     }
 

@@ -78,6 +78,7 @@ Notes:
   • Default is DRY-RUN: no DB connection, no migrations, no writes.  
   • When --save is used, both remote and local runs are recorded in the ingestions table.
   • Ingestions are keyed by content hash (sha256 of the compressed file). We skip duplicates.
-  • Configure processing and DB batch sizes in config.toml.
+  • All settings are in ~/.config/lichesstrends/config.toml (created on first run).
+    To use another file, set LICHESSTRENDS_CONFIG to its path.
 "#);
 }

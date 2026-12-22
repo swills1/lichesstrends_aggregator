@@ -1,12 +1,15 @@
+# ~/.config/lichesstrends/config.toml
+
+# ---- Dimensions ----
+
 # These are all the current options the app accepts.
-# The dimensions listed below are the ones grouped by, in this order.
-# The order is the column order of the CSV.
+# Results are grouped by the dimensions listed below.
+# Their order here is the column order everywhere: the CSV and the saved table.
 # To use one of the commented-out options, remove the # in front of it.
 # Every row also ends with these count columns, which are always included:
 # games, white_wins, black_wins, draws
 # With --save, the default list below goes to the aggregates table.
 # Any other list goes to its own table, which the program creates and names.
-
 dimensions = [
     "month",                # from UTCDate -> "YYYY-MM"
     "eco_group",            # from ECO -> family range, e.g. "B20-B99"
@@ -18,5 +21,10 @@ dimensions = [
     "black_bucket",         # from BlackElo
 ]
 
-[options]
-elo_bucket_size = 200       # width of each Elo bucket (used instead of bucket_size in config.toml)
+# ---- Settings ----
+
+elo_bucket_size = 200       # width of each Elo bucket (white_bucket and black_bucket)
+remote_base_url = "https://database.lichess.org/standard"
+db_batch_rows   = 1000
+batch_size      = 1000      # games per aggregation batch
+# rayon_threads = 8         # uncomment to pin Rayon threads; otherwise uses CPU count

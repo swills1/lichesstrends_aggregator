@@ -1,5 +1,5 @@
 // vprintln! is exported from the library crate (lta).
-use lta::{config, db, dimensions, local, remote, verbose};
+use lta::{config, db, local, remote, verbose};
 use lta::vprintln;
 
 mod cli;
@@ -17,18 +17,13 @@ async fn main() -> std::io::Result<()> {
         return Ok(());
     }
 
-    let mut cfg = config::Config::load();
-    cfg.dimensions = match dimensions::Dimensions::load() {
-        Ok(d) => d,
+    let cfg = match config::Config::load() {
+        Ok(c) => c,
         Err(e) => {
-            eprintln!("❌ dimensions: {:#}", e);
+            eprintln!("❌ config: {:#}", e);
             std::process::exit(1);
         }
     };
-    // [options] in dimensions.toml sets the Elo bucket width (overrides config.toml)
-    if let Some(n) = cfg.dimensions.elo_bucket_size() {
-        cfg.bucket_size = n;
-    }
     verbose::set(args.verbose);
     if let Some(n) = cfg.rayon_threads {
         let _ = rayon::ThreadPoolBuilder::new().num_threads(n).build_global();

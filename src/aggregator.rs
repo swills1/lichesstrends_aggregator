@@ -72,7 +72,7 @@ fn process_game_into_map(game_lines: &[String], map: &mut AggMap, cfg: &Config) 
         cfg.dimensions
             .list()
             .iter()
-            .map(|&d| dimension_value(d, &h, cfg.bucket_size))
+            .map(|&d| dimension_value(d, &h, cfg.elo_bucket_size))
             .collect(),
     );
 
@@ -104,7 +104,7 @@ pub fn write_csv(map: &AggMap, out_path: &Path, dims: &Dimensions) -> io::Result
     entries.sort_by_key(|(_, c)| std::cmp::Reverse(c.games));
 
     let mut f = File::create(out_path)?;
-    // dimension columns (from dimensions.toml), then counts
+    // dimension columns (from config.toml), then counts
     writeln!(f, "{},games,white_wins,black_wins,draws", dims.names().join(","))?;
     for (k, c) in entries {
         let fields: Vec<String> = k.0.iter().map(|v| csv_field(v)).collect();

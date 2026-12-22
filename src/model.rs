@@ -1,5 +1,5 @@
 /// One group of games: the value of each chosen dimension, in the order set
-/// by dimensions.toml. Every value is stored as text.
+/// by config.toml. Every value is stored as text.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Key(pub Vec<String>);
 
